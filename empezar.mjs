@@ -56,6 +56,10 @@ export function rutaEscrita(valor) {
 export function planear({ negocio, dueno, idioma, cargos, carpeta }) {
   const destino = rutaEscrita(carpeta);
   if (destino === AQUI || destino.startsWith(AQUI + path.sep)) throw new Aviso('Escoge una carpeta fuera de esta plantilla.');
+  // Lo que hay en la carpeta personal de Claude Code vale para todos los proyectos de la persona, y las de más arriba también se heredan.
+  const real = (d) => (fs.existsSync(d) ? fs.realpathSync.native(d) : d).toLowerCase();
+  const casa = real(os.homedir());
+  if (casa === real(destino) || casa.startsWith(real(destino).replace(/[\\/]+$/, '') + path.sep)) throw new Aviso('Esa es tu carpeta personal, o una que la contiene: ahí el equipo valdría para todos tus proyectos. Escoge una carpeta adentro, por ejemplo ~/mi-equipo.');
   if (fs.existsSync(destino) && !fs.statSync(destino).isDirectory()) throw new Aviso('Eso es un archivo, no una carpeta.');
   const en = (r) => path.join(destino, r);
   if (fs.existsSync(en('.contramaestre'))) throw new Aviso('En esa carpeta ya hay un equipo instalado. Quítalo primero con quitar.mjs.');

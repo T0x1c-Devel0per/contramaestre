@@ -230,3 +230,14 @@ test('empezar: si la carpeta no se puede crear, dice qué hacer y no deja nada',
   assert.match(r.stdout, /Escribe la ruta completa/);
   assert.deepEqual(foto(d), { 'archivo.txt': 'x' });
 });
+
+test('empezar: no se instala en la carpeta personal, porque ahí valdría para todos los proyectos', () => {
+  for (const carpeta of ['~', '~/', os.homedir()]) assert.throws(() => planear({ cargos: leerCargos(''), carpeta }), { message: /personal/i }, carpeta);
+});
+
+test('empezar: tampoco en una carpeta que contiene la personal, y sí en una de adentro', () => {
+  const casa = os.homedir();
+  for (const carpeta of [path.dirname(casa), path.parse(casa).root, casa + path.sep, path.join(casa, 'x', '..')]) assert.throws(() => planear({ cargos: leerCargos(''), carpeta }), /personal/, carpeta);
+  assert.equal(planear({ cargos: leerCargos(''), carpeta: path.join(casa, 'no-existe-nunca') }).destino, path.join(casa, 'no-existe-nunca'));
+  assert.equal(planear({ cargos: leerCargos(''), carpeta: `${casa}-otra-que-no-existe` }).destino, `${casa}-otra-que-no-existe`);
+});

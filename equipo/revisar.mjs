@@ -11,7 +11,9 @@ import os from 'node:os';
 import path from 'node:path';
 import { tiposSensibles } from './puente/privacidad.mjs';
 
-const RUTAS = [/[A-Za-z]:[\\/]+Users[\\/]+(?![<{$%])[\w.-]+/i, /\/(?:home|Users)\/(?![<{$])[A-Za-z][\w.-]*\//];
+const RUTAS = [/[A-Za-z]:[\\/]+Users[\\/]+(?![<{$%])[\w.-]+/i, /(?:(?<![\w.~-])|(?<![\w.~-])(?:\/mnt)?\/[a-z])\/(?:home|Users)\/(?![<{$])[A-Za-z][\w.-]{0,60}\//]; // no "src/home/..."
+// Comprimidos, Word, Excel, PDF: por dentro van apretados y aquí no se abren.
+const CERRADO = /^(PK\x03\x04|\x1f\x8b|%PDF|7z\xbc\xaf|Rar!|BZh|\xfd7zXZ|\x28\xb5\x2f\xfd|\xd0\xcf\x11\xe0)/;
 const SALTA = new Set(['.git', 'node_modules']);
 const huella = (s) => crypto.createHash('sha256').update(s.trim()).digest('hex').slice(0, 12);
 // Un archivo de ejemplo sí se publica, y por eso se lee como cualquier otro: sus valores tienen que ser inventados.
@@ -74,12 +76,14 @@ export function revisarCarpeta(carpeta, { env = process.env, equipo = os.hostnam
   const valores = valoresDelEquipo(env, equipo);
   const libres = new Set(permisos(carpeta).map((p) => `${p.archivo}|${p.tipo}|${p.huella}`));
   const hallazgos = [];
+  const cerrados = new Set();
   const pon = (donde, archivo, linea, tipo, h) => {
     if (!libres.has(`${archivo}|${tipo}|${h}`)) hallazgos.push({ donde, archivo, linea, tipo, huella: h });
   };
   const unArchivo = (donde, rel, bytes) => {
     for (const tipo of tiposDelNombre(rel, valores)) pon(donde, rel, 0, `en el nombre: ${tipo}`, huella(rel));
     if (esLlavero(path.posix.basename(rel))) return pon(donde, rel, 0, 'archivo de llaves', huella(rel));
+    if (CERRADO.test(bytes.subarray(0, 8).toString('latin1'))) cerrados.add(rel);
     const { texto, conLineas } = leerTexto(bytes);
     for (const x of revisarTexto(texto, valores)) pon(donde, rel, conLineas ? x.linea : 0, x.tipo, x.huella);
   };
@@ -159,7 +163,7 @@ export function revisarCarpeta(carpeta, { env = process.env, equipo = os.hostnam
       }
     }
   }
-  return { hallazgos, nArchivos, nCommits, nVersiones, conGit, recortado };
+  return { hallazgos, nArchivos, nCommits, nVersiones, conGit, recortado, cerrados: [...cerrados] };
 }
 
 if (process.argv[1] && fs.realpathSync(process.argv[1]) === fs.realpathSync(import.meta.filename)) {
@@ -168,6 +172,7 @@ if (process.argv[1] && fs.realpathSync(process.argv[1]) === fs.realpathSync(impo
     for (const x of r.hallazgos.slice(0, 50)) console.log(`${x.donde} · ${x.archivo}${x.linea ? `:${x.linea}` : ''} · ${x.tipo} · huella ${x.huella}`);
     if (r.hallazgos.length > 50) console.log(`… y ${r.hallazgos.length - 50} más.`);
     console.log(`Miré ${r.nArchivos} archivos${r.conGit ? `, ${r.nVersiones} versiones del historial y ${r.nCommits} commits` : '. No hay git, así que no hay historial'}.`);
+    if (r.cerrados.length) console.log(`No pude mirar dentro de ${r.cerrados.length} archivos comprimidos, de Office o PDF. Ábrelos tú: ${r.cerrados.slice(0, 10).join(', ')}${r.cerrados.length > 10 ? '…' : ''}`);
     if (r.recortado) console.log('Ojo: este historial está recortado, así que hay versiones que no pude mirar. Tráelo completo con "git fetch --unshallow" y repite.');
     console.log(r.hallazgos.length ? `No publiques todavía: ${r.hallazgos.length} datos por revisar.` : r.recortado ? 'En lo que pude mirar no encontré nada, pero no lo des por bueno.' : 'No encontré datos de los tipos que reconozco.');
     process.exitCode = r.hallazgos.length ? 1 : r.recortado ? 2 : 0;
