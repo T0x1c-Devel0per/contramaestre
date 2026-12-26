@@ -11,7 +11,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { tiposSensibles } from './puente/privacidad.mjs';
 
-const RUTAS = [/[A-Za-z]:[\\/]+Users[\\/]+(?![<{$%])[\w.-]+/i, /(?:(?<![\w.~-])|(?<![\w.~-])(?:\/mnt)?\/[a-z])\/(?:home|Users)\/(?![<{$])[A-Za-z][\w.-]{0,60}\//]; // no "src/home/..."
+const RUTAS = [/[A-Za-z]:[\\/]+Users[\\/]+(?![<{$%])[\w.-]+/i, /(?:(?<![\w.~-])|(?<![\w-])-[A-Za-z]|(?<![\w.~-])(?:\/(?:mnt|cygdrive|host_mnt))?\/[a-z]|(?<![\w.~-])\/Volumes\/[^/\n]{1,60})\/(?:home|Users)\/(?![<{$])[A-Za-z][\w.-]{0,60}\//]; // no "src/home/..."
 // Comprimidos, Word, Excel, PDF: por dentro van apretados y aquí no se abren.
 const CERRADO = /^(PK\x03\x04|\x1f\x8b|%PDF|7z\xbc\xaf|Rar!|BZh|\xfd7zXZ|\x28\xb5\x2f\xfd|\xd0\xcf\x11\xe0)/;
 const SALTA = new Set(['.git', 'node_modules']);

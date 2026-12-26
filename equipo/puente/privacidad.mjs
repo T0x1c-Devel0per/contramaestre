@@ -1,6 +1,7 @@
 // Filtro de datos sensibles. Lo comparten el puente (textos entre agentes) y revisar.mjs (archivos e historial).
 // Reconoce formas conocidas. Un dato escrito de otra manera puede pasar: es una ayuda, no una garantía.
-// Toda repetición lleva un tope: sin él, una línea muy larga y seguida lo deja pegado.
+// Las repeticiones que podrían leerse de varias maneras llevan tope: sin él, una línea muy larga lo deja pegado. Los
+// espacios no lo necesitan. Un tope corto esconde claves: antes de bajar uno, corre las pruebas.
 
 const LLAVES = [
   /\bsk-[A-Za-z0-9_-]{16,}/,
@@ -30,11 +31,11 @@ const LLAVES = [
   /discord(?:app)?\.com\/api\/webhooks\/\d{15,}\/[\w-]{20,}/i,
   /\b(?:Account|SharedAccess)Key=[A-Za-z0-9+/]{30,}/i,
   /\bAuthorization["']?\s*[:=]\s*["']?Basic\s+[A-Za-z0-9+/=]{12,}/i,
-  /\b[a-z][a-z0-9+.-]{0,20}:\/\/[^\s:@/]{1,200}:[^\s:@/${}<>]{4,200}@/i, // usuario y clave dentro de una dirección
+  /\b[a-z][a-z0-9+.-]{0,20}:\/\/[^\s:@/]{0,200}:[^\s:@/${}<>]{4,4000}@/i, // usuario y clave dentro de una dirección
 ];
 const ASIGNACION = /(?:api[_-]?key|access[_-]?token|auth[_-]?token|client[_-]?secret|(?:secret|private|account)[_-]?(?:access[_-]?)?key|secret|token|passw(?:or)?d|contrase[nñ]a|clave)["'\s]{0,3}[:=]\s*(["'`]?)([^\s"'`${}<>()[\],;]{10,})\1/gi;
 // Una línea como las de un archivo .env, con un nombre que suena a secreto y un valor puesto.
-const LINEA_ENV = /^[ \t]{0,40}(?:export[ \t]{1,9}|set[ \t]{1,9}|\$env:)?(?:[A-Z0-9_]{0,60}(?:KEY|SECRET|TOKEN|PASSWORD|PASSWD|CLAVE|CREDENTIAL)[A-Z0-9_]{0,60}|(?:[A-Z0-9]{1,30}_){0,6}(?:PIN|PASS|DSN)(?:_[A-Z0-9]{1,30}){0,6})[ \t]{0,9}=[ \t]{0,9}["']?([^\s"'${}<>]{8,})/gm;
+const LINEA_ENV = /^[ \t]*(?:export[ \t]+|set[ \t]+|\$env:)?(?:[A-Z0-9_]{0,60}(?:KEY|SECRET|TOKEN|PASSWORD|PASSWD|CLAVE|CREDENTIAL)[A-Z0-9_]{0,60}|(?:[A-Z0-9]{1,30}_){0,12}(?:PIN|PASS|DSN)(?:_[A-Z0-9]{1,30}){0,12})[ \t]*=[ \t]*["']?([^\s"'${}<>]{8,})/gm;
 const DE_MENTIRA = /ejemplo|example|xxxx|placeholder|process\.env|import\.meta|tu[_-]|your[_-]/i;
 const CORREO = /[\w.+-]{1,64}@[\w-]{1,63}(?:\.[\w-]{1,63}){0,8}\.[a-z]{2,24}/gi;
 // También se parecen a un correo una imagen "logo@2x.png" y un paquete con su versión, "paquete@1.2.0-rc.uno".

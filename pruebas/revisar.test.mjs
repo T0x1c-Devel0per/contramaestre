@@ -8,7 +8,7 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { pathToFileURL } from 'node:url';
 import { motivoDeBloqueo, tiposSensibles } from '../equipo/puente/privacidad.mjs';
-import { esLlavero, leerTexto, revisarCarpeta, tiposDelNombre, valoresDelEquipo } from '../equipo/revisar.mjs';
+import { esLlavero, leerTexto, revisarCarpeta, revisarTexto, tiposDelNombre, valoresDelEquipo } from '../equipo/revisar.mjs';
 
 const azar = (n, abc = 'abcdefghjkmnpqrstuvwxyz23456789') => Array.from({ length: n }, () => abc[Math.floor(Math.random() * abc.length)]).join('');
 const num = (n) => `6${azar(n - 1, [...Array(10).keys()].join(''))}`;
@@ -295,7 +295,7 @@ test('privacidad: una línea larga y seguida no lo deja pegado', () => {
 });
 
 test('privacidad: ningún texto repetido lo deja pegado', () => {
-  const trozos = ['a1', 'KEY', 'A_', 'a-', 'a.', 'eyJ', '@a.', 'a@', 'a@a.', '1 ', 'token=', '"token":"', 'clave: "', '/home/', '/home/a', ' ', '_', 'SG.', 'x://a:', 'PIN_', 'export ', '+', '(', 'Key='];
+  const trozos = ['a1', 'KEY', 'A_', 'a-', 'a.', 'eyJ', '@a.', 'a@', 'a@a.', '1 ', 'token=', '"token":"', 'clave: "', '/home/', '/home/a', ' ', '_', 'SG.', 'x://a:', 'PIN_', 'export ', '+', '(', 'Key=', '\t', 'TOKEN ', '= ', 'https://:', '-I/home/a', '/Volumes/'];
   const url = pathToFileURL(path.join(PLANTILLA, 'equipo', 'revisar.mjs')).href;
   const programa = `import { revisarTexto, tiposDelNombre } from ${JSON.stringify(url)}; for (const t of ${JSON.stringify(trozos)}) { const s = t.repeat(Math.ceil(30000 / t.length)); revisarTexto(s); revisarTexto('x ' + s + ' y'); tiposDelNombre(s); }`;
   assert.equal(spawnSync(process.execPath, ['--input-type=module', '-e', programa], { timeout: 30_000 }).status, 0);
@@ -325,4 +325,27 @@ test('revisar: dice cuáles archivos no pudo abrir', (t) => {
   assert.deepEqual(revisarCarpeta(d, NADA).cerrados, ['cuentas.xlsx']);
   const r = spawnSync(process.execPath, [path.join(PLANTILLA, 'equipo', 'revisar.mjs'), d], { encoding: 'utf8' });
   assert.match(r.stdout, /No pude mirar dentro de 1 .*cuentas\.xlsx/);
+});
+
+test('privacidad: los topes no dejan pasar una clave alineada en columnas, una larga ni una sin usuario', () => {
+  const v = crypto.randomBytes(12).toString('hex');
+  const casos = {
+    'alineada con 12 espacios': `SERVICIO_TOKEN${' '.repeat(12)}= "${v}"`,
+    'nombre de ocho palabras': `A_B_C_D_E_F_G_H_PASS=${v}`,
+    'clave temporal de 530 letras': `postgres://ana:${crypto.randomBytes(400).toString('base64url')}@servidor/base`,
+    'sin usuario': `redis://:${v}@servidor:6379`,
+  };
+  assert.deepEqual(Object.keys(casos).filter((k) => !tiposSensibles(casos[k]).includes('llave')), []);
+});
+
+test('revisar: la ruta de un equipo también se ve en una opción de compilador, en Cygwin y en un disco de Mac', () => {
+  const casa = (...antes) => [...antes, 'Users', 'ana', 'x'].join('/');
+  const casos = [['gcc -I', 'home', 'ana', 'include', 'x'].join('/'), casa('ver ', 'cygdrive', 'c'), casa('ver ', 'Volumes', 'Disco')];
+  assert.deepEqual(casos.filter((s) => !revisarTexto(s).some((x) => x.tipo.includes('ruta'))), []);
+  assert.deepEqual(revisarTexto('import x from "src/home/banner/a.js"'), []);
+});
+
+test('privacidad: cualquier cantidad de espacios alrededor del igual', () => {
+  const v = azar(16);
+  for (const n of [0, 1, 45, 500]) for (const e of [' ', '\t']) assert.deepEqual(tiposSensibles(`${e.repeat(n)}export ${e.repeat(n)}SERVICIO_TOKEN${e.repeat(n)}=${e.repeat(n)}${v}`), ['llave'], `${n}`);
 });
