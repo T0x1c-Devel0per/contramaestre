@@ -1,0 +1,34 @@
+{
+  "$schema": "https://json.schemastore.org/claude-code-settings.json",
+  "agent": "gerente",
+  "env": {
+    "CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH": "1"
+  },
+  "permissions": {
+    "ask": [
+      "Bash(git push *)", "Bash(gh *)", "Bash(npm publish *)", "Bash(rm *)", "Bash(curl *)", "Bash(wget *)", "Bash(ssh *)", "Bash(scp *)",
+      "PowerShell(git push *)", "PowerShell(gh *)", "PowerShell(npm publish *)", "PowerShell(Remove-Item *)", "PowerShell(Invoke-WebRequest *)", "PowerShell(Invoke-RestMethod *)", "PowerShell(curl *)", "PowerShell(ssh *)", "PowerShell(scp *)",
+      "mcp__*send*", "mcp__*create*", "mcp__*update*", "mcp__*delete*", "mcp__*publish*"
+    ],
+    "deny": [
+      "Read(**/.env)", "Read(**/.env.local)", "Read(**/.env.production)", "Read(**/.env.development)",
+      "Edit(**/.env)", "Edit(**/.env.local)", "Edit(**/.env.production)", "Edit(**/.env.development)"
+    ]
+  },
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Agent",
+        "hooks": [{ "type": "command", "command": "node", "args": ["${CLAUDE_PROJECT_DIR}/.contramaestre/candados/encargo.mjs"], "timeout": 15, "onFailure": "block" }]
+      },
+      {
+        "matcher": "Write|Edit|MultiEdit|NotebookEdit",
+        "hooks": [{ "type": "command", "command": "node", "args": ["${CLAUDE_PROJECT_DIR}/.contramaestre/candados/escribir.mjs"], "timeout": 15, "onFailure": "block" }]
+      },
+      {
+        "matcher": "mcp__puente__.*",
+        "hooks": [{ "type": "command", "command": "node", "args": ["${CLAUDE_PROJECT_DIR}/.contramaestre/candados/quien.mjs"], "timeout": 15, "onFailure": "block" }]
+      }
+    ]
+  }
+}

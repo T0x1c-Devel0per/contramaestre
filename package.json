@@ -1,0 +1,17 @@
+{
+  "name": "contramaestre",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Un equipo de agentes con gerente, encargos escritos, revisión y aprobaciones. Funciona con Claude Code.",
+  "license": "MIT",
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "empezar": "node empezar.mjs",
+    "probar": "node --test \"pruebas/*.test.mjs\"",
+    "test": "npm run probar",
+    "revisar": "node equipo/revisar.mjs ."
+  }
+}
