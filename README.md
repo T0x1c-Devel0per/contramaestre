@@ -67,7 +67,7 @@ El nombre del cargo se guarda en minúsculas, sin tildes y con guiones: "Editor 
 - Para agregar un cargo, copia el archivo de otro en `.claude/agents/`, cámbiale el nombre y súmalo a la línea `tools` de `gerente.md`.
 - Los empleados nacen sin acceso a tu correo, tu calendario ni otros conectores. Si le das uno a un cargo, revisa qué puede hacer: los avisos cubren las acciones que en su nombre dicen enviar, crear, cambiar, borrar o publicar, en inglés.
 - Lo que le corrijas al gerente lo guarda en `.claude/agent-memory/gerente/`, dentro de tu proyecto. Son archivos de texto: puedes leerlos, cambiarlos o borrarlos.
-- Antes de publicar una carpeta: `node .contramaestre/revisar.mjs`. Busca llaves, correos, teléfonos, rutas de tu equipo, archivos como `.env` y el valor de tus variables de entorno que parezcan un secreto, también en el historial. No abre los `.env`: solo avisa si uno se va a publicar. Reconoce formas conocidas: que no encuentre nada no garantiza que no haya nada.
+- Antes de publicar una carpeta: `node .contramaestre/revisar.mjs`. Busca llaves, correos, teléfonos, rutas de tu equipo, archivos como `.env` y el valor de tus variables de entorno que parezcan un secreto, también en el historial. No abre los `.env`: solo avisa si uno se va a publicar. Reconoce formas conocidas: que no encuentre nada no garantiza que no haya nada. Si tu copia tiene el historial recortado, lo dice y no da el visto bueno.
 
 ## Qué corre en tu equipo
 Cuatro programas de Node, sin paquetes de otros. Están en `.contramaestre/` y se leen en unos minutos.

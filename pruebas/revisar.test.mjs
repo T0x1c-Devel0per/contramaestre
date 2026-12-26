@@ -1,23 +1,36 @@
 // Los datos de estas pruebas se inventan al correr: así el archivo no trae nada con forma de llave ni de teléfono.
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { motivoDeBloqueo, tiposSensibles } from '../equipo/puente/privacidad.mjs';
-import { esLlavero, revisarCarpeta, valoresDelEquipo } from '../equipo/revisar.mjs';
+import { esLlavero, leerTexto, revisarCarpeta, tiposDelNombre, valoresDelEquipo } from '../equipo/revisar.mjs';
 
 const azar = (n, abc = 'abcdefghjkmnpqrstuvwxyz23456789') => Array.from({ length: n }, () => abc[Math.floor(Math.random() * abc.length)]).join('');
 const num = (n) => `6${azar(n - 1, [...Array(10).keys()].join(''))}`;
 const correo = () => [azar(8), `${azar(6)}.com`].join('@');
+const llave = () => ['ghp', azar(36)].join('_');
+const PLANTILLA = path.resolve(import.meta.dirname, '..');
+const NADA = { env: {}, equipo: 'x' };
+const encuentra = (d, tipo) => assert.ok(revisarCarpeta(d, NADA).hallazgos.some((x) => x.tipo.includes(tipo)), `no encontró: ${tipo}`);
 const grupos = (d, partes, sep) => { let i = 0; return partes.map((k) => d.slice(i, (i += k))).join(sep); };
 
-function repo(t) {
+function temporal(t) {
   const d = fs.mkdtempSync(path.join(os.tmpdir(), 'revisar-'));
   t.after(() => fs.rmSync(d, { recursive: true, force: true, maxRetries: 5 }));
+  return d;
+}
+function repo(t) {
+  const d = temporal(t);
   const env = { ...process.env, GIT_AUTHOR_NAME: 'x', GIT_COMMITTER_NAME: 'x', GIT_AUTHOR_EMAIL: 'x@example.com', GIT_COMMITTER_EMAIL: 'x@example.com' };
-  const git = (...a) => execFileSync('git', a, { cwd: d, env, stdio: 'pipe' });
+  // git('add', '-A') o git(['add', '-A'], { VARIABLE: 'x' })
+  const git = (...a) => {
+    const [args, mas] = Array.isArray(a[0]) ? a : [a];
+    return execFileSync('git', ['-c', 'commit.gpgsign=false', '-c', 'tag.gpgsign=false', ...args], { cwd: d, env: { ...env, ...mas }, stdio: 'pipe' });
+  };
   git('init', '-q');
   const guarda = (f, x, m = 'cambio') => {
     fs.writeFileSync(path.join(d, f), x);
@@ -152,4 +165,116 @@ test('revisar: también lee lo escondido en una imagen', (t) => {
   const { d } = repo(t);
   fs.writeFileSync(path.join(d, 'foto.png'), Buffer.concat([Buffer.from([0x89, 0x50, 0, 0, 1]), Buffer.from(`Author ${correo()}`), Buffer.from([0, 0])]));
   assert.ok(revisarCarpeta(d).hallazgos.some((x) => x.archivo === 'foto.png' && x.tipo === 'correo'));
+});
+
+test('revisar: lee un archivo UTF-16, que es lo que guarda ">" en Windows PowerShell', (t) => {
+  const { d } = repo(t);
+  fs.writeFileSync(path.join(d, 'notas.txt'), Buffer.from(`\ufeffla llave es ${llave()}\r\n`, 'utf16le'));
+  encuentra(d, 'llave');
+});
+
+test('revisar: mira el mensaje y el correo de una etiqueta anotada', (t) => {
+  const a = repo(t);
+  a.git(['tag', '-a', 'v1', '-m', `con ${llave()}`]);
+  encuentra(a.d, 'llave');
+  const b = repo(t);
+  b.git(['tag', '-a', 'v1', '-m', 'v1'], { GIT_COMMITTER_EMAIL: correo() });
+  encuentra(b.d, 'correo');
+});
+
+test('revisar: mira los nombres de las ramas y el nombre del autor', (t) => {
+  const a = repo(t);
+  a.git(['branch', `arreglo-${llave()}`]);
+  encuentra(a.d, 'llave');
+  const b = repo(t);
+  b.git(['commit', '-q', '--allow-empty', '-m', 'dos'], { GIT_AUTHOR_NAME: correo() });
+  encuentra(b.d, 'correo');
+});
+
+test('revisar: avisa si el historial está recortado', (t) => {
+  const { d, git } = repo(t);
+  git(['commit', '-q', '--allow-empty', '-m', 'dos']);
+  const s = path.join(temporal(t), 's');
+  execFileSync('git', ['clone', '-q', '--depth', '1', `file://${d.startsWith('/') ? '' : '/'}${d.replaceAll('\\', '/')}`, s], { stdio: 'pipe' });
+  const r = spawnSync(process.execPath, [path.join(PLANTILLA, 'equipo', 'revisar.mjs'), s], { encoding: 'utf8' });
+  assert.match(r.stdout, /recortado|incompleto/i);
+});
+
+test('privacidad: si la primera clave de la línea es de ejemplo, mira la segunda', () => {
+  assert.deepEqual(tiposSensibles(`token=ejemplo-12345, api_key=${azar(16)}7`), ['llave']);
+});
+
+test('privacidad: reconoce las llaves de otros servicios comunes', () => {
+  const formas = {
+    slack: `https://hooks.slack.com/services/T${azar(8).toUpperCase()}/B${azar(8).toUpperCase()}/${azar(24)}`,
+    discord: `https://discord.com/api/webhooks/${azar(18, [...Array(10).keys()].slice(1).join(''))}/${azar(60)}`,
+    stripe: ['whsec', azar(32)].join('_'),
+    sendgrid: ['SG', azar(22), azar(43)].join('.'),
+    gitlab: ['glpat', azar(20)].join('-'),
+    huggingface: ['hf', azar(34)].join('_'),
+    azure: `AccountKey=${crypto.randomBytes(64).toString('base64')}`,
+    google: ['ya29', azar(60)].join('.'),
+    aws: `aws_secret_access_key: ${azar(40)}`,
+    basica: `Authorization: Basic ${Buffer.from(`ana:${azar(14)}`).toString('base64')}`,
+  };
+  assert.deepEqual(Object.keys(formas).filter((k) => !tiposSensibles(formas[k]).includes('llave')), []);
+});
+
+test('revisar: a un permiso no le puede faltar ninguno de sus cuatro datos', (t) => {
+  const { d } = repo(t);
+  fs.mkdirSync(path.join(d, '.contramaestre'));
+  const bueno = { archivo: 'a', tipo: 'b', huella: 'c', razon: 'd' };
+  for (const k of Object.keys(bueno)) {
+    fs.writeFileSync(path.join(d, '.contramaestre', 'permitidos.json'), JSON.stringify([{ ...bueno, [k]: '' }]));
+    assert.throws(() => revisarCarpeta(d, NADA), /permitidos\.json está mal/, k);
+  }
+});
+
+test('privacidad: una fila de cantidades no es un teléfono', () => {
+  assert.deepEqual(tiposSensibles('12000 45000 78000'), []);
+});
+
+test('revisar: lee UTF-16 de los dos órdenes, y también si viene sin marca o pegado a otro texto', (t) => {
+  const v = correo();
+  const le = Buffer.from(`uno\r\ndos ${v}`, 'utf16le');
+  const be = Buffer.from(le).swap16();
+  assert.deepEqual(leerTexto(Buffer.concat([Buffer.from([0xfe, 0xff]), be])), { texto: `\ufeffuno\r\ndos ${v}`, conLineas: true });
+  for (const b of [Buffer.concat([Buffer.from([0xff, 0xfe]), le]), Buffer.concat([Buffer.from([0xfe, 0xff]), be]), le, be, Buffer.concat([Buffer.from('normal\n'), le]), Buffer.concat([Buffer.from([0xfe, 0xff]), be, Buffer.from([0])])]) {
+    const d = temporal(t);
+    fs.writeFileSync(path.join(d, 'a.txt'), b);
+    encuentra(d, 'correo');
+  }
+});
+
+test('revisar: una etiqueta sencilla o una rama con fecha no dan falsas alarmas, y un nombre con el dato no se muestra', (t) => {
+  const { d, git } = repo(t);
+  git('tag', 'v1.2.3');
+  git('branch', 'arreglos/2030-01-15-hoja');
+  git('tag', '-a', 'v2', '-m', 'Segunda versión');
+  assert.deepEqual(revisarCarpeta(d, NADA).hallazgos, []);
+  const v = llave();
+  git('branch', v);
+  assert.equal(JSON.stringify(revisarCarpeta(d, NADA).hallazgos).includes(v), false);
+});
+
+test('revisar: en un nombre reconoce una llave con guiones, un correo y un teléfono, y no una fecha', () => {
+  assert.deepEqual(tiposDelNombre(`notas/${llave()}.md`), ['llave']);
+  assert.deepEqual(tiposDelNombre(`arreglo-${['glpat', azar(20)].join('-')}`), ['llave']);
+  assert.deepEqual(tiposDelNombre(`${correo()}.txt`), ['correo']);
+  assert.deepEqual(tiposDelNombre(`cliente-${grupos(num(10), [3, 3, 4], '-')}.md`), ['teléfono']);
+  assert.deepEqual(tiposDelNombre('archivo/2030-01-15-1430-hoja-e4a161a.md'), []);
+});
+
+test('revisar: con el historial recortado no da el visto bueno', (t) => {
+  const { d, git } = repo(t);
+  git('commit', '-q', '--allow-empty', '-m', 'dos');
+  const s = path.join(temporal(t), 's');
+  execFileSync('git', ['clone', '-q', '--depth', '1', `file://${d.startsWith('/') ? '' : '/'}${d.replaceAll('\\', '/')}`, s], { stdio: 'pipe' });
+  const correr = (c) => spawnSync(process.execPath, [path.join(PLANTILLA, 'equipo', 'revisar.mjs'), c], { encoding: 'utf8' });
+  assert.equal(correr(s).status, 2);
+  assert.equal(correr(d).status, 0);
+});
+
+test('privacidad: palabras y códigos corrientes no son llaves', () => {
+  for (const s of ['hf_modelo', 'SG.1.2', 'SKU-2030-15', 'basic authorization', 'AccountKey=', 'secret_key: el nombre', 'token de ejemplo: abc', 'https://hooks.slack.com/', `sha256: ${crypto.randomBytes(32).toString('hex')}`]) assert.deepEqual(tiposSensibles(s), [], s);
 });

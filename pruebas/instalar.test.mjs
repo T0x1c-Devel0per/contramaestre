@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
-import { apodo, huella, instalar, leerCargos, planear } from '../empezar.mjs';
+import { apodo, huella, instalar, leerCargos, planear, rutaEscrita } from '../empezar.mjs';
 
 const PLANTILLA = path.resolve(import.meta.dirname, '..');
 const RESPUESTAS = ['Un vivero de plantas', 'Eli', '', 'Editor: escribe las hojas; Diseñador(a): arma los avisos'];
@@ -187,4 +187,46 @@ test('todos los programas tienen pruebas con su nombre', () => {
   const textos = fs.readdirSync(import.meta.dirname).filter((f) => f.endsWith('.test.mjs')).map((f) => fs.readFileSync(path.join(import.meta.dirname, f), 'utf8')).join('\n');
   assert.equal(lista.length, 11);
   for (const p of lista) assert.ok(textos.includes(`test('${p}: `), `${p}.mjs no tiene pruebas`);
+});
+
+test('empezar: "~" es la carpeta personal, no una carpeta con ese nombre', () => {
+  const p = planear({ cargos: leerCargos(''), carpeta: '~/carpeta-que-no-existe-nunca' });
+  assert.equal(p.destino, path.join(os.homedir(), 'carpeta-que-no-existe-nunca'));
+});
+
+test('empezar: acepta una ruta pegada con comillas', (t) => {
+  const d = path.join(temporal(t), 'mi carpeta');
+  assert.equal(planear({ cargos: leerCargos(''), carpeta: `"${d}"` }).destino, d);
+});
+
+test('empezar: en Windows encuentra el Claude Code instalado con npm (claude.cmd)', { skip: process.platform !== 'win32' }, (t) => {
+  const d = temporal(t);
+  fs.writeFileSync(path.join(d, 'claude.cmd'), '@echo 2.1.400 (Claude Code)\r\n');
+  const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^path$/i.test(k)));
+  env.Path = `${d};${process.env.SystemRoot}\\System32`;
+  const r = spawnSync(process.execPath, [path.join(PLANTILLA, 'empezar.mjs')], { input: `x\nEli\n\n\n${path.join(d, 'q')}\nsí\n`, encoding: 'utf8', env });
+  assert.equal(r.status, 0);
+  assert.doesNotMatch(r.stdout, /No encontré Claude Code/);
+});
+
+test('empezar: sin respuestas usa valores normales, y no se instala en la raíz de la plantilla', () => {
+  const p = planear({ cargos: leerCargos(''), carpeta: path.join(os.tmpdir(), 'no-existe-nunca') });
+  const reglas = p.archivos.find((a) => a.ruta.endsWith('rules/contramaestre.md')).contenido;
+  assert.match(reglas, /Negocio: sin describir\nDueño: el dueño\. Idioma: español/);
+  assert.throws(() => planear({ cargos: leerCargos(''), carpeta: PLANTILLA }), /fuera de esta plantilla/);
+});
+
+test('empezar: entiende la carpeta como la escribe una persona, y frena los atajos de la terminal', () => {
+  const casa = os.homedir();
+  for (const [v, r] of [['~', casa], ['~/a', path.join(casa, 'a')], ['~\\a', path.join(casa, '\\a')], [` "${casa}" `, casa], [`'${casa}'`, casa], ['a~b', path.resolve('a~b')]]) assert.equal(rutaEscrita(v), r, v);
+  for (const v of ['~ana/a', '$HOME/a', '%USERPROFILE%\\a', '', '""', undefined]) assert.throws(() => rutaEscrita(v), /carpeta/, String(v));
+});
+
+test('empezar: si la carpeta no se puede crear, dice qué hacer y no deja nada', (t) => {
+  const d = temporal(t);
+  fs.writeFileSync(path.join(d, 'archivo.txt'), 'x');
+  const r = empezar(path.join(d, 'archivo.txt', 'adentro'));
+  assert.equal(r.status, 1);
+  assert.match(r.stdout, /Escribe la ruta completa/);
+  assert.deepEqual(foto(d), { 'archivo.txt': 'x' });
 });

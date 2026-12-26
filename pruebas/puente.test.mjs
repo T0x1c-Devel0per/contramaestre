@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
+import fsp from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
@@ -181,4 +182,63 @@ test('servidor: contesta el protocolo y no se cae con pedidos raros', async (t) 
   const r = await pide('tools/call', { name: 'pulso', arguments: {} });
   assert.equal(r.result.isError, true);
   assert.match(r.result.content[0].text, /dañado/);
+});
+
+test('coordinacion: si no se puede guardar la entrega, la reserva no se pierde', async (t) => {
+  const raiz = proyecto(t);
+  const c = crearCoordinacion({ raiz });
+  await c.reservar({ carpeta: 'hojas', motivo: 'x', quien: ANA });
+  const f = path.join(raiz, '.contramaestre', 'datos', 'entregas.json');
+  fs.writeFileSync(f, '[{');
+  await assert.rejects(c.entregar({ encargo: 'encargos/2030-01-15-hoja.md', resumen: 'r', evidencia: 'e', quien: ANA }));
+  fs.writeFileSync(f, '[]');
+  assert.equal((await c.pulso()).reservas.length, 1);
+});
+
+test('coordinacion: reservar otra carpeta no borra las reservas que ya había', async (t) => {
+  const c = crearCoordinacion({ raiz: proyecto(t) });
+  await c.reservar({ carpeta: 'a', motivo: 'x', quien: LUZ });
+  await c.reservar({ carpeta: 'b', motivo: 'x', quien: ANA });
+  await c.reservar({ carpeta: 'c', motivo: 'x', quien: ANA });
+  await c.reservar({ carpeta: 'c', motivo: 'otra vez', quien: ANA });
+  assert.deepEqual((await c.pulso()).reservas.map((r) => `${r.quien} ${r.carpeta}`).sort(), [`${ANA} b`, `${ANA} c`, `${LUZ} a`]);
+});
+
+test('coordinacion: una entrega buena dice que sí y devuelve su id', async (t) => {
+  const c = crearCoordinacion({ raiz: proyecto(t) });
+  const r = await c.entregar({ encargo: 'encargos/2030-01-15-hoja.md', resumen: 'r', evidencia: 'e', quien: ANA });
+  assert.equal(r.ok, true);
+  assert.match(r.id, /^e[0-9a-f]{6}$/);
+  assert.match((await c.entregar({ encargo: '../a.md', resumen: 'r', evidencia: 'e', quien: ANA })).error, /ruta del encargo/);
+});
+
+test('coordinacion: si la entrega se guardó pero no se pudo soltar la reserva, lo dice y no pide repetirla', async (t) => {
+  const raiz = proyecto(t);
+  const c = crearCoordinacion({ raiz });
+  await c.reservar({ carpeta: 'hojas', motivo: 'x', quien: ANA });
+  // Mientras se guarda la entrega, el archivo de reservas se daña.
+  const f = path.join(raiz, '.contramaestre', 'datos', 'reservas.json');
+  const escribir = fsp.writeFile;
+  t.mock.method(fsp, 'writeFile', async (...a) => {
+    if (String(a[0]).includes('entregas.json')) await escribir.call(fsp, f, '[{');
+    return escribir.apply(fsp, a);
+  });
+  const r = await c.entregar({ ...entrega, quien: ANA });
+  assert.equal(r.ok, true);
+  assert.match(r.aviso, /No la repitas/);
+});
+
+test('coordinacion: si no se puede cerrar la revisión, no queda una ficha suelta en archivo/', async (t) => {
+  const raiz = proyecto(t);
+  const c = crearCoordinacion({ raiz });
+  const { id } = await c.entregar({ ...entrega, quien: ANA });
+  const escribir = fsp.writeFile;
+  const m = t.mock.method(fsp, 'writeFile', async (...a) => {
+    if (String(a[0]).includes('entregas.json')) throw Object.assign(new Error('lleno'), { code: 'ENOSPC' });
+    return escribir.apply(fsp, a);
+  });
+  await assert.rejects(c.revisar({ id, aprobada: true, nota: 'bien', quien: REV }), /lleno/);
+  assert.deepEqual(fs.readdirSync(path.join(raiz, 'archivo')), []);
+  m.mock.restore();
+  assert.equal((await c.revisar({ id, aprobada: true, nota: 'bien', quien: REV })).ok, true);
 });

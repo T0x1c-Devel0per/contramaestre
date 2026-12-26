@@ -6,8 +6,8 @@
   },
   "permissions": {
     "ask": [
-      "Bash(git push *)", "Bash(gh *)", "Bash(npm publish *)", "Bash(rm *)", "Bash(curl *)", "Bash(wget *)", "Bash(ssh *)", "Bash(scp *)",
-      "PowerShell(git push *)", "PowerShell(gh *)", "PowerShell(npm publish *)", "PowerShell(Remove-Item *)", "PowerShell(Invoke-WebRequest *)", "PowerShell(Invoke-RestMethod *)", "PowerShell(curl *)", "PowerShell(ssh *)", "PowerShell(scp *)",
+      "Bash(git push *)", "Bash(git -* push)", "Bash(git -* push *)", "Bash(gh *)", "Bash(npm publish *)", "Bash(rm *)", "Bash(curl *)", "Bash(wget *)", "Bash(ssh *)", "Bash(scp *)",
+      "PowerShell(git push *)", "PowerShell(git -* push)", "PowerShell(git -* push *)", "PowerShell(gh *)", "PowerShell(npm publish *)", "PowerShell(Remove-Item *)", "PowerShell(Invoke-WebRequest *)", "PowerShell(Invoke-RestMethod *)", "PowerShell(curl *)", "PowerShell(ssh *)", "PowerShell(scp *)",
       "mcp__*send*", "mcp__*create*", "mcp__*update*", "mcp__*delete*", "mcp__*publish*"
     ],
     "deny": [

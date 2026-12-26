@@ -25,6 +25,30 @@ export function valoresDelEquipo(env = process.env, equipo = os.hostname()) {
   return [...new Set(s.map((v) => v.toLowerCase()))];
 }
 
+/**
+ * Lo que se puede leer de un archivo. Windows PowerShell guarda en UTF-16 lo que se manda con ">".
+ * De un binario se saca el texto suelto, donde suelen ir los datos escondidos, con los ceros y sin ellos.
+ */
+export function leerTexto(bytes) {
+  const [a, b] = bytes;
+  if (a === 0xff && b === 0xfe) return { texto: bytes.toString('utf16le'), conLineas: true };
+  if (a === 0xfe && b === 0xff) return { texto: Buffer.from(bytes.subarray(0, bytes.length - (bytes.length % 2))).swap16().toString('utf16le'), conLineas: true };
+  if (!bytes.includes(0)) return { texto: bytes.toString('utf8'), conLineas: true };
+  const suelto = (s) => s.replace(/[^\x20-\x7e]+/g, '\n');
+  const crudo = bytes.toString('latin1');
+  return { texto: `${suelto(crudo)}\n${suelto(crudo.replace(/\0/g, ''))}`, conLineas: false };
+}
+
+/**
+ * Un nombre de archivo, rama o etiqueta se mira de dos formas: tal cual, para no partir una llave, y con los guiones
+ * como espacios, para reconocer un teléfono. Una fecha no es un teléfono.
+ */
+export function tiposDelNombre(nombre, valores = []) {
+  const tal = revisarTexto(nombre, valores).map((x) => x.tipo).filter((x) => x !== 'teléfono');
+  const suelto = revisarTexto(nombre.replace(/\d{4}-\d{2}-\d{2}(-\d{4})?/g, ' ').replace(/[/_-]+/g, ' '), valores).map((x) => x.tipo);
+  return [...new Set([...tal, ...suelto])];
+}
+
 export function revisarTexto(texto, valores = []) {
   const s = [];
   String(texto).split(/\r?\n/).forEach((l, i) => {
@@ -54,16 +78,13 @@ export function revisarCarpeta(carpeta, { env = process.env, equipo = os.hostnam
     if (!libres.has(`${archivo}|${tipo}|${h}`)) hallazgos.push({ donde, archivo, linea, tipo, huella: h });
   };
   const unArchivo = (donde, rel, bytes) => {
-    // En un nombre de archivo, los guiones separan palabras y una fecha no es un teléfono.
-    const nombre = rel.replace(/\d{4}-\d{2}-\d{2}(-\d{4})?/g, ' ').replace(/[/_-]+/g, ' ');
-    for (const x of [...revisarTexto(nombre), ...revisarTexto(rel, valores).filter((y) => y.tipo.startsWith('valor'))]) pon(donde, rel, 0, `en el nombre: ${x.tipo}`, huella(rel));
+    for (const tipo of tiposDelNombre(rel, valores)) pon(donde, rel, 0, `en el nombre: ${tipo}`, huella(rel));
     if (esLlavero(path.posix.basename(rel))) return pon(donde, rel, 0, 'archivo de llaves', huella(rel));
-    // Un binario no se puede leer línea por línea: se busca en su texto suelto, donde suelen ir los datos escondidos.
-    const texto = bytes.includes(0) ? bytes.toString('latin1').replace(/[^\x20-\x7e]+/g, '\n') : bytes.toString('utf8');
-    for (const x of revisarTexto(texto, valores)) pon(donde, rel, bytes.includes(0) ? 0 : x.linea, x.tipo, x.huella);
+    const { texto, conLineas } = leerTexto(bytes);
+    for (const x of revisarTexto(texto, valores)) pon(donde, rel, conLineas ? x.linea : 0, x.tipo, x.huella);
   };
 
-  const git = (args, extra = {}) => execFileSync('git', args, { cwd: carpeta, maxBuffer: 1e9, stdio: ['pipe', 'pipe', 'pipe'], ...extra });
+  const git = (args, extra = {}) => execFileSync('git', args, { cwd: carpeta, maxBuffer: 1e9, stdio: ['pipe', 'pipe', 'pipe'], env: { ...process.env, GIT_NO_LAZY_FETCH: '1' }, ...extra }); // sin red
   let conGit = true;
   try {
     git(['rev-parse', '--git-dir']);
@@ -88,6 +109,7 @@ export function revisarCarpeta(carpeta, { env = process.env, equipo = os.hostnam
       if (SALTA.has(e.name)) continue;
       const r = rel ? `${rel}/${e.name}` : e.name;
       if (e.isDirectory()) andar(r);
+      else if (e.isSymbolicLink()) unArchivo('enlace', r, Buffer.from(fs.readlinkSync(path.join(carpeta, r))));
       else if (e.isFile()) {
         nArchivos++;
         if (esLlavero(e.name)) {
@@ -101,13 +123,25 @@ export function revisarCarpeta(carpeta, { env = process.env, equipo = os.hostnam
 
   let nCommits = 0;
   let nVersiones = 0;
+  let recortado = false;
   if (conGit) {
-    const commits = git(['log', '--all', '--format=%h%x00%ae%x00%ce%x00%B%x01'], { encoding: 'utf8' }).split('\x01').map((x) => x.trim()).filter(Boolean);
+    recortado = git(['rev-parse', '--is-shallow-repository'], { encoding: 'utf8' }).trim() === 'true';
+    const commits = git(['log', '--all', '--format=%h%x00%an%x00%cn%x00%ae%x00%ce%x00%B%x01'], { encoding: 'utf8' }).split('\x01').map((x) => x.trim()).filter(Boolean);
     nCommits = commits.length;
     for (const c of commits) {
-      const [h, autor, guardo, mensaje] = c.split('\0');
-      for (const v of new Set([autor, guardo])) for (const x of revisarTexto(v, valores)) pon(`commit ${h}`, '(autor)', 0, x.tipo, x.huella);
+      const [h, autor, guardo, correoAutor, correoGuardo, mensaje] = c.split('\0');
+      for (const v of new Set([autor, guardo, correoAutor, correoGuardo])) for (const x of revisarTexto(v, valores)) pon(`commit ${h}`, '(autor)', 0, x.tipo, x.huella);
       for (const x of revisarTexto(mensaje, valores)) pon(`commit ${h}`, '(mensaje)', x.linea, x.tipo, x.huella);
+    }
+    // Los nombres de ramas y etiquetas también se suben, y una etiqueta anotada trae autor y mensaje.
+    const refs = git(['for-each-ref', '--format=%(refname)%00%(objecttype)%00%(taggername)%00%(taggeremail)%00%(contents)%01'], { encoding: 'utf8' }).split('\x01').map((x) => x.trim()).filter(Boolean);
+    for (const r of refs) {
+      const [ref, clase, autor, correo, mensaje] = r.split('\0');
+      const nombre = ref.replace(/^refs\/(heads|tags|remotes)\//, '');
+      for (const tipo of tiposDelNombre(nombre, valores)) pon('rama o etiqueta', '(nombre)', 0, tipo, huella(nombre));
+      if (clase !== 'tag') continue;
+      for (const v of [autor, correo.replace(/^<|>$/g, '')]) for (const x of revisarTexto(v, valores)) pon('etiqueta', '(autor)', 0, x.tipo, x.huella);
+      for (const x of revisarTexto(mensaje, valores)) pon('etiqueta', '(mensaje)', x.linea, x.tipo, x.huella);
     }
     const lista = git(['rev-list', '--all', '--objects'], { encoding: 'utf8' }).trim().split('\n').filter((l) => l.length > 41);
     if (lista.length) {
@@ -125,7 +159,7 @@ export function revisarCarpeta(carpeta, { env = process.env, equipo = os.hostnam
       }
     }
   }
-  return { hallazgos, nArchivos, nCommits, nVersiones, conGit };
+  return { hallazgos, nArchivos, nCommits, nVersiones, conGit, recortado };
 }
 
 if (process.argv[1] && fs.realpathSync(process.argv[1]) === fs.realpathSync(import.meta.filename)) {
@@ -134,8 +168,9 @@ if (process.argv[1] && fs.realpathSync(process.argv[1]) === fs.realpathSync(impo
     for (const x of r.hallazgos.slice(0, 50)) console.log(`${x.donde} · ${x.archivo}${x.linea ? `:${x.linea}` : ''} · ${x.tipo} · huella ${x.huella}`);
     if (r.hallazgos.length > 50) console.log(`… y ${r.hallazgos.length - 50} más.`);
     console.log(`Miré ${r.nArchivos} archivos${r.conGit ? `, ${r.nVersiones} versiones del historial y ${r.nCommits} commits` : '. No hay git, así que no hay historial'}.`);
-    console.log(r.hallazgos.length ? `No publiques todavía: ${r.hallazgos.length} datos por revisar.` : 'No encontré datos de los tipos que reconozco.');
-    process.exitCode = r.hallazgos.length ? 1 : 0;
+    if (r.recortado) console.log('Ojo: este historial está recortado, así que hay versiones que no pude mirar. Tráelo completo con "git fetch --unshallow" y repite.');
+    console.log(r.hallazgos.length ? `No publiques todavía: ${r.hallazgos.length} datos por revisar.` : r.recortado ? 'En lo que pude mirar no encontré nada, pero no lo des por bueno.' : 'No encontré datos de los tipos que reconozco.');
+    process.exitCode = r.hallazgos.length ? 1 : r.recortado ? 2 : 0;
   } catch (e) {
     console.log(`No pude revisar, así que no lo des por bueno. ${e instanceof SyntaxError ? 'permitidos.json no se puede leer.' : e.message}`);
     process.exitCode = 2;

@@ -17,11 +17,23 @@ const LLAVES = [
   /\beyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{8,}/,
   /\bBearer\s+[A-Za-z0-9._~+/=-]{20,}/i,
   /\bnpm_[A-Za-z0-9]{30,}/,
+  /\bwhsec_[A-Za-z0-9+/=]{20,}/,
+  /\bSG\.[\w-]{16,}\.[\w-]{16,}/,
+  /\bgl(?:pat|ptt|dt|rt)-[\w-]{18,}/,
+  /\bhf_[A-Za-z0-9]{30,}/,
+  /\bya29\.[\w-]{20,}/,
+  /\bdop_v1_[a-f0-9]{40,}/,
+  /\bshp(?:at|ss|ca|pa)_[a-fA-F0-9]{30,}/,
+  /\bSK[0-9a-f]{32}\b/,
+  /hooks\.slack\.com\/(?:services|workflows|triggers)\/[\w/]{20,}/i,
+  /discord(?:app)?\.com\/api\/webhooks\/\d{15,}\/[\w-]{20,}/i,
+  /\b(?:Account|SharedAccess)Key=[A-Za-z0-9+/]{30,}/i,
+  /\bAuthorization["']?\s*[:=]\s*["']?Basic\s+[A-Za-z0-9+/=]{12,}/i,
   /\b[a-z][a-z0-9+.-]*:\/\/[^\s:@/]+:[^\s:@/${}<>]{4,}@/i, // usuario y clave dentro de una dirección
 ];
-const ASIGNACION = /(?:api[_-]?key|access[_-]?token|auth[_-]?token|client[_-]?secret|secret|token|passw(?:or)?d|contrase[nñ]a|clave)["'\s]{0,3}[:=]\s*(["'`]?)([^\s"'`${}<>()[\],;]{10,})\1/i;
+const ASIGNACION = /(?:api[_-]?key|access[_-]?token|auth[_-]?token|client[_-]?secret|(?:secret|private|account)[_-]?(?:access[_-]?)?key|secret|token|passw(?:or)?d|contrase[nñ]a|clave)["'\s]{0,3}[:=]\s*(["'`]?)([^\s"'`${}<>()[\],;]{10,})\1/gi;
 // Una línea como las de un archivo .env, con un nombre que suena a secreto y un valor puesto.
-const LINEA_ENV = /^\s*(?:export\s+|set\s+|\$env:)?(?:[A-Z0-9_]*(?:KEY|SECRET|TOKEN|PASSWORD|PASSWD|CLAVE|CREDENTIAL)[A-Z0-9_]*|(?:[A-Z0-9]+_)*(?:PIN|PASS|DSN)(?:_[A-Z0-9]+)*)\s*=\s*["']?([^\s"'${}<>]{8,})/m;
+const LINEA_ENV = /^\s*(?:export\s+|set\s+|\$env:)?(?:[A-Z0-9_]*(?:KEY|SECRET|TOKEN|PASSWORD|PASSWD|CLAVE|CREDENTIAL)[A-Z0-9_]*|(?:[A-Z0-9]+_)*(?:PIN|PASS|DSN)(?:_[A-Z0-9]+)*)\s*=\s*["']?([^\s"'${}<>]{8,})/gm;
 const DE_MENTIRA = /ejemplo|example|xxxx|placeholder|process\.env|import\.meta|tu[_-]|your[_-]/i;
 const CORREO = /[\w.+-]+@[\w-]+(?:\.[\w-]+)+/g;
 const CORREO_LIBRE = /@(?:example\.(?:com|org|net)|users\.noreply\.github\.com)$|^git@/i;
@@ -46,9 +58,10 @@ function esTelefono(v) {
 export function tiposSensibles(texto) {
   const t = String(texto ?? '');
   const tipos = new Set();
-  const a = ASIGNACION.exec(t);
-  const v = LINEA_ENV.exec(t);
-  if (LLAVES.some((r) => r.test(t)) || (a && !DE_MENTIRA.test(a[0]) && /\d/.test(a[2])) || (v && !DE_MENTIRA.test(v[0]))) tipos.add('llave');
+  // Se miran todas: que la primera clave de una línea sea de ejemplo no dice nada de la segunda.
+  const asignada = [...t.matchAll(ASIGNACION)].some((m) => !DE_MENTIRA.test(m[0]) && /\d/.test(m[2]));
+  const deEnv = [...t.matchAll(LINEA_ENV)].some((m) => !DE_MENTIRA.test(m[0]));
+  if (LLAVES.some((r) => r.test(t)) || asignada || deEnv) tipos.add('llave');
   if ((t.match(CORREO) ?? []).some((m) => !CORREO_LIBRE.test(m))) tipos.add('correo');
   if (ENLACE.test(t) || (t.match(NUMERO) ?? []).some(esTelefono)) tipos.add('teléfono');
   return [...tipos];

@@ -99,17 +99,22 @@ export function crearCoordinacion({ raiz, ahora = () => Date.now() }) {
     const rutas = archivos.map(rutaLimpia);
     if (rutas.includes(null)) return mal('Hay una ruta que no es válida en "archivos". Van relativas al proyecto.');
     const id = `e${crypto.randomUUID().slice(0, 6)}`;
-    // Se anota qué tenía reservado, para que el revisor lo vea, y se suelta.
-    const reservado = await conCandado(fReservas, async () => {
-      const lista = vigentes(await leerJson(fReservas, []), ahora());
-      await escribirJson(fReservas, lista.filter((x) => x.quien !== quien));
-      return lista.filter((x) => x.quien === quien).map((x) => x.carpeta);
-    });
+    // Se anota qué tenía reservado, para que el revisor lo vea.
+    const reservado = vigentes(await leerJson(fReservas, []), ahora()).filter((x) => x.quien === quien).map((x) => x.carpeta);
     await conCandado(fEntregas, async () => {
       const lista = await leerJson(fEntregas, []);
       lista.unshift({ id, encargo: e, quien, resumen: r.valor, archivos: rutas, reservado, evidencia: v.valor, pendiente: p.valor, estado: 'por revisar', fecha: new Date(ahora()).toISOString() });
       await escribirJson(fEntregas, lista.slice(0, 200));
     });
+    // Las reservas se sueltan solo cuando la entrega ya quedó guardada. Si esto falla, vencen solas.
+    try {
+      await conCandado(fReservas, async () => {
+        const lista = vigentes(await leerJson(fReservas, []), ahora());
+        await escribirJson(fReservas, lista.filter((x) => x.quien !== quien));
+      });
+    } catch {
+      return { ok: true, id, estado: 'por revisar', aviso: 'La entrega quedó guardada, pero no pude soltar tus reservas. No la repitas: vencen solas.' };
+    }
     return { ok: true, id, estado: 'por revisar' };
   }
 
@@ -140,7 +145,13 @@ export function crearCoordinacion({ raiz, ahora = () => Date.now() }) {
         await fsp.writeFile(path.join(raiz, archivo), ficha, { encoding: 'utf8', flag: 'wx' });
       }
       Object.assign(e, { estado: aprobada ? 'aprobada' : 'devuelta', reviso: quien, nota: n.valor, archivo });
-      await escribirJson(fEntregas, lista);
+      try {
+        await escribirJson(fEntregas, lista);
+      } catch (err) {
+        // Sin esto quedaría una ficha en archivo/ de una entrega que nadie cerró.
+        if (archivo) await fsp.unlink(path.join(raiz, archivo)).catch(() => {});
+        throw err;
+      }
       return { ok: true, id, estado: e.estado, ...(archivo ? { archivo } : {}) };
     });
   }

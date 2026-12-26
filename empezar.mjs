@@ -5,6 +5,7 @@
 import { spawnSync } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import readline from 'node:readline';
 
@@ -41,9 +42,19 @@ export function leerCargos(valor) {
 
 const hayAlgo = (r) => fs.existsSync(r) && (!fs.statSync(r).isDirectory() || fs.readdirSync(r).length > 0);
 
+/** La carpeta como la escribe una persona: con comillas pegadas o con "~", que es su carpeta personal. */
+export function rutaEscrita(valor) {
+  const r = String(valor ?? '').trim().replace(/^(["'])(.*)\1$/, (_, comilla, adentro) => adentro).trim();
+  if (/^~(?=$|[\\/])/.test(r)) return path.join(os.homedir(), r.slice(1));
+  // La terminal cambia estas formas por una ruta; un programa no. Tomarlas al pie de la letra crearía una carpeta con ese nombre.
+  if (/^~|^\$|%\w+%/.test(r)) throw new Aviso('Escribe la ruta completa de la carpeta, sin atajos como $HOME o %USERPROFILE%.');
+  if (!r) throw new Aviso('Falta la carpeta. No escribí nada.');
+  return path.resolve(r);
+}
+
 /** Decide qué se crea y dónde. No escribe nada. */
 export function planear({ negocio, dueno, idioma, cargos, carpeta }) {
-  const destino = path.resolve(carpeta);
+  const destino = rutaEscrita(carpeta);
   if (destino === AQUI || destino.startsWith(AQUI + path.sep)) throw new Aviso('Escoge una carpeta fuera de esta plantilla.');
   if (fs.existsSync(destino) && !fs.statSync(destino).isDirectory()) throw new Aviso('Eso es un archivo, no una carpeta.');
   const en = (r) => path.join(destino, r);
@@ -104,7 +115,8 @@ export function instalar({ destino, archivos }) {
 }
 
 function revisarVersion() {
-  const r = spawnSync('claude', ['--version'], { encoding: 'utf8', timeout: 15_000 });
+  // En Windows, el que se instala con npm es un claude.cmd, y ese solo se encuentra pasando por la consola.
+  const r = spawnSync('claude --version', { shell: true, cwd: os.homedir(), encoding: 'utf8', timeout: 15_000 });
   const v = /(\d+)\.(\d+)\.(\d+)/.exec(r.stdout ?? '')?.slice(1).map(Number);
   if (!v) return `No encontré Claude Code en la terminal. Necesitas la versión ${VERSION_MINIMA.join('.')} o una más nueva.`;
   const vieja = v.reduce((d, n, i) => d || n - VERSION_MINIMA[i], 0) < 0;
@@ -143,7 +155,6 @@ async function principal() {
         carpeta: await pregunta('5. ¿En qué carpeta? Puede ser nueva o de un proyecto que ya tengas.\n >'),
       };
     }
-    if (!limpia(r.carpeta)) throw new Aviso('Falta la carpeta. No escribí nada.');
     const plan = planear({ ...r, cargos: leerCargos(r.cargos) });
 
     console.log(`\nVoy a crear ${plan.archivos.length + 1} archivos en ${plan.destino}:`);
@@ -162,7 +173,7 @@ async function principal() {
     if (plan.aparte) console.log('\nUsa siempre ese comando. Si abres solo "claude", no hay gerente ni candados.');
     console.log('\nPara quitarlo:  node .contramaestre/quitar.mjs');
   } catch (e) {
-    console.log(`\n${e instanceof Aviso ? e.message : e instanceof SyntaxError ? 'El archivo de respuestas no es un JSON válido. No escribí nada.' : `No se pudo: ${e.message}`}`);
+    console.log(`\n${e instanceof Aviso ? e.message : e instanceof SyntaxError ? 'El archivo de respuestas no es un JSON válido. No escribí nada.' : ['EINVAL', 'ENOENT', 'EACCES', 'EPERM', 'ENOTDIR'].includes(e.code) ? `No pude crear esa carpeta o leer el archivo (${e.code}). Escribe la ruta completa, sin símbolos raros, de un sitio donde puedas guardar.` : `No se pudo: ${e.message}`}`);
     process.exitCode = 1;
   } finally {
     rl?.close();
