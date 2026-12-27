@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="es">
+<meta charset="utf-8">
+<title>Motor de video</title>
+<script type="module">
+  import { crearMotor } from '/motor/motor.mjs';
+  try {
+    const medidas = Object.fromEntries([...new URLSearchParams(location.search)].map(([k, v]) => [k, Number(v)]));
+    const { default: proyecto } = await import('/proyecto/escenas.mjs');
+    await proyecto.prepara?.();
+    const motor = crearMotor(proyecto, medidas);
+    document.body.append(motor.salida);
+    // Devuelve el cuadro en JPEG, o null si es igual al anterior.
+    window.cuadro = (t, calidad) => (motor.pinta(t) ? motor.salida.toDataURL('image/jpeg', calidad).split(',')[1] : null);
+    window.estado = 'listo';
+  } catch (e) {
+    window.estado = `No pude cargar escenas.mjs: ${e.message}`;
+  }
+</script>
+</html>

@@ -1,0 +1,8 @@
+{
+  "nombre": "la-maceta",
+  "segundos": 10,
+  "alto": 1920,
+  "cuadros": 30,
+  "inicioVoz": 0.5,
+  "volumen": { "voz": 4, "musica": -8, "efectos": -6 }
+}

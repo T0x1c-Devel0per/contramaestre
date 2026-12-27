@@ -93,6 +93,9 @@ La diferencia compra un encargo escrito, otra lectura antes de darlo por bueno y
 
 Para gastar menos: empieza con un solo cargo, junta varios cambios en un encargo y deja los empleados en el modelo mediano, como vienen. El modelo del gerente es el que tengas puesto en Claude Code.
 
+## Extra opcional: videos cortos
+En [extras/video](extras/video/README.md) hay un motor para hacer videos verticales dibujados por código, con música propia y voz opcional. También trae un cargo de animador, con su estándar de calidad, que puedes sumar a tu equipo. No se instala solo ni hace falta para usar lo demás: su README dice cómo, y pide Chrome y ffmpeg.
+
 ## Quitarlo
 ```
 node .contramaestre/quitar.mjs

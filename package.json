@@ -10,7 +10,7 @@
   },
   "scripts": {
     "empezar": "node empezar.mjs",
-    "probar": "node --test \"pruebas/*.test.mjs\"",
+    "probar": "node --test \"pruebas/*.test.mjs\" \"extras/*/pruebas/*.test.mjs\"",
     "test": "npm run probar",
     "revisar": "node equipo/revisar.mjs ."
   }
